@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Портал Детской Музыкальной Школы</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <style>[x-cloak] { display: none !important; }</style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen" x-data="schoolApp()" x-init="init()">
+
+    <!-- Уведомления (Toast) -->
+    <div x-show="toast.show" x-cloak x-transition
+         class="fixed bottom-5 right-5 z-50 px-5 py-3 rounded-xl shadow-lg text-white font-medium max-w-md"
+         :class="toast.type === 'error' ? 'bg-red-600' : 'bg-emerald-600'">
+        <span x-text="toast.message"></span>
+    </div>
+
+    <!-- Модальное окно заметки обхода -->
+    <div x-show="logModal.open" x-cloak x-transition class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
+            <h3 class="text-lg font-bold text-slate-900" x-text="logModal.title"></h3>
+            <div class="flex flex-wrap gap-1.5">
+                <button type="button" @click="logModal.notes = 'Преподаватель отпросился (отработка по согласованию)'" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs">Отпросился препод</button>
+                <button type="button" @click="logModal.notes = 'Больничный / болезнь'" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs">Больничный</button>
+                <button type="button" @click="logModal.notes = 'Ученик предупредил заранее, перенос'" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs">Отпросился ученик</button>
+                <button type="button" @click="logModal.notes = 'Не явился без предупреждения'" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs">Без предупреждения</button>
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">Примечание завуча (необязательно)</label>
+                <textarea x-model="logModal.notes" rows="3" placeholder="Например: отпросился, отработает в субботу в 11:00..."
+                          class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" @click="logModal.open = false" class="px-4 py-2 rounded-xl text-sm text-slate-600 hover:bg-slate-100">Отмена</button>
+                <button type="button" @click="submitLogModal()" class="px-4 py-2 rounded-xl text-sm bg-indigo-600 hover:bg-indigo-700 text-white font-medium">Сохранить отметку</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ЭКРАН ВХОДА -->
+    <div x-show="!token" x-cloak class="min-h-screen flex items-center justify-center p-4">
+        <div class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md border border-slate-200">
+            <div class="text-center mb-6">
+                <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-indigo-600 text-white text-2xl font-bold mb-3">♪</div>
+                <h1 class="text-2xl font-bold text-slate-900">Музыкальная школа</h1>
+                <p class="text-sm text-slate-500 mt-1">Единый портал расписания, обхода и биллинга</p>
+            </div>
+            <form @submit.prevent="login" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Логин</label>
+                    <input type="text" x-model="loginForm.username" required placeholder="admin"
+                           class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Пароль</label>
+                    <input type="password" x-model="loginForm.password" required placeholder="••••"
+                           class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                </div>
+                <button type="submit" :disabled="loading"
+                        class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2.5 rounded-xl transition shadow-sm">
+                    <span x-text="loading ? 'Вход...' : 'Войти в портал'"></span>
+                </button>
+            </form>
+            <div class="mt-6 pt-4 border-t border-slate-100 text-center text-xs text-slate-400">
+                API Документация: <a href="/docs" target="_blank" class="text-indigo-600 hover:underline">/docs (Swagger)</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- ОСНОВНОЙ ИНТЕРФЕЙС ПОРТАЛА -->
+    <div x-show="token" x-cloak>
+        <!-- Шапка -->
+        <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <span class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold">♪</span>
+                    <div>
+                        <span class="font-bold text-slate-900 block leading-none">ДМШ Портал</span>
+                        <span class="text-xs text-slate-500" x-text="'Роль: ' + role"></span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3">
+                    <a href="/docs" target="_blank" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-medium">API Docs</a>
+                    <span class="text-sm font-medium text-slate-700 hidden sm:inline" x-text="username"></span>
+                    <button @click="logout" class="text-sm text-red-600 hover:bg-red-50 px-3 py-1.5 rounded-lg font-medium">Выйти</button>
+                </div>
+            </div>
+            <!-- Навигация по вкладкам -->
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex gap-2 overflow-x-auto pb-2">
+                <button @click="tab = 'schedule'"
+                        :class="tab === 'schedule' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                        class="px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition">
+                    📅 Расписание и обход
+                </button>
+                <button x-show="role === 'Management'" @click="tab = 'billing'; loadFees()"
+                        :class="tab === 'billing' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                        class="px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition">
+                    💳 Биллинг и Kaspi
+                </button>
+                <button @click="tab = 'directory'"
+                        :class="tab === 'directory' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                        class="px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition">
+                    📚 Ученики и учителя
+                </button>
+            </div>
+        </header>
+
+        <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+            <!-- ВКЛАДКА 1: РАСПИСАНИЕ И ОБХОД ЗАВУЧА -->
+            <div x-show="tab === 'schedule'" class="space-y-6">
+                <!-- Форма добавления слота -->
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
+                    <h2 class="text-lg font-bold mb-4">Добавить урок в расписание (с проверкой накладок)</h2>
+                    <form @submit.prevent="createSchedule" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <select x-model.number="schedForm.day_of_week" class="px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                            <option value="1">Понедельник</option>
+                            <option value="2">Вторник</option>
+                            <option value="3">Среда</option>
+                            <option value="4">Четверг</option>
+                            <option value="5">Пятница</option>
+                            <option value="6">Суббота</option>
+                        </select>
+                        <div class="flex gap-2">
+                            <input type="time" x-model="schedForm.start_time" required class="w-1/2 px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                            <input type="time" x-model="schedForm.end_time" required class="w-1/2 px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                        </div>
+                        <select x-model.number="schedForm.teacher_id" required class="px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                            <option value="">Выберите учителя...</option>
+                            <template x-for="t in teachers" :key="t.teacher_id">
+                                <option :value="t.teacher_id" x-text="t.last_name + ' ' + t.first_name"></option>
+                            </template>
+                        </select>
+                        <select x-model.number="schedForm.student_id" required class="px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                            <option value="">Выберите ученика...</option>
+                            <template x-for="s in students" :key="s.student_id">
+                                <option :value="s.student_id" x-text="s.last_name + ' ' + s.first_name + (s.is_exempt ? ' (Льгота)' : '')"></option>
+                            </template>
+                        </select>
+                        <select x-model.number="schedForm.subject_id" required class="px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                            <option value="">Предмет...</option>
+                            <template x-for="sub in subjects" :key="sub.subject_id">
+                                <option :value="sub.subject_id" x-text="sub.name + ' (' + sub.base_price + ' ₸)'"></option>
+                            </template>
+                        </select>
+                        <select x-model.number="schedForm.location_id" required class="px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                            <option value="">Кабинет / Филиал...</option>
+                            <template x-for="loc in locations" :key="loc.location_id">
+                                <option :value="loc.location_id" x-text="loc.name"></option>
+                            </template>
+                        </select>
+                        <button type="submit" class="sm:col-span-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 px-4 rounded-xl text-sm transition">
+                            + Записать в расписание
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Таблица расписания + быстрый обход завуча -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                        <h2 class="text-lg font-bold">Текущее расписание и обход завуча</h2>
+                        <select x-model="filterDay" @change="loadSchedules()" class="px-3 py-1.5 rounded-xl border border-slate-300 text-sm">
+                            <option value="">Все дни недели</option>
+                            <option value="1">Понедельник</option>
+                            <option value="2">Вторник</option>
+                            <option value="3">Среда</option>
+                            <option value="4">Четверг</option>
+                            <option value="5">Пятница</option>
+                            <option value="6">Суббота</option>
+                        </select>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                                <tr>
+                                    <th class="px-4 py-3">День</th>
+                                    <th class="px-4 py-3">Время</th>
+                                    <th class="px-4 py-3">Кабинет</th>
+                                    <th class="px-4 py-3">Предмет</th>
+                                    <th class="px-4 py-3">Учитель</th>
+                                    <th class="px-4 py-3">Ученик</th>
+                                    <th class="px-4 py-3">Статус сегодня</th>
+                                    <th class="px-4 py-3 text-right">Отметка обхода</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                <template x-for="item in schedules" :key="item.schedule_id">
+                                    <tr class="hover:bg-slate-50">
+                                        <td class="px-4 py-3 font-medium" x-text="dayName(item.day_of_week)"></td>
+                                        <td class="px-4 py-3 text-slate-600" x-text="item.start_time.slice(0,5) + ' – ' + item.end_time.slice(0,5)"></td>
+                                        <td class="px-4 py-3"><span class="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-lg font-medium text-xs" x-text="getName(locations, 'location_id', item.location_id)"></span></td>
+                                        <td class="px-4 py-3" x-text="getName(subjects, 'subject_id', item.subject_id)"></td>
+                                        <td class="px-4 py-3" x-text="getPerson(teachers, 'teacher_id', item.teacher_id)"></td>
+                                        <td class="px-4 py-3 font-medium" x-text="getPerson(students, 'student_id', item.student_id)"></td>
+                                        <td class="px-4 py-3">
+                                            <template x-if="getTodayLog(item.schedule_id)">
+                                                <div>
+                                                    <span class="px-2 py-0.5 rounded text-xs font-semibold"
+                                                          :class="{
+                                                              'bg-emerald-100 text-emerald-800': getTodayLog(item.schedule_id).status === 'Held',
+                                                              'bg-amber-100 text-amber-800': getTodayLog(item.schedule_id).status === 'Excused',
+                                                              'bg-red-100 text-red-800': getTodayLog(item.schedule_id).status === 'Missed',
+                                                              'bg-sky-100 text-sky-800': getTodayLog(item.schedule_id).status === 'Makeup'
+                                                          }"
+                                                          x-text="statusLabel(getTodayLog(item.schedule_id).status)"></span>
+                                                    <p x-show="getTodayLog(item.schedule_id).notes"
+                                                       class="text-xs text-slate-500 mt-0.5 max-w-[180px] truncate"
+                                                       :title="getTodayLog(item.schedule_id).notes"
+                                                       x-text="getTodayLog(item.schedule_id).notes"></p>
+                                                </div>
+                                            </template>
+                                            <span x-show="!getTodayLog(item.schedule_id)" class="text-xs text-slate-400">Не отмечен</span>
+                                        </td>
+                                        <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+                                            <button @click="logLesson(item, 'Held', 'Урок проведён по расписанию')"
+                                                    :class="getTodayLog(item.schedule_id)?.status === 'Held' ? 'ring-2 ring-emerald-600 font-bold' : 'opacity-80 hover:opacity-100'"
+                                                    class="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-lg text-xs transition">
+                                                <span x-show="getTodayLog(item.schedule_id)?.status === 'Held'">✓ </span>Идёт
+                                            </button>
+                                            <button @click="openLogModal(item, 'Excused', 'Уважительный пропуск / отпросился')"
+                                                    :class="getTodayLog(item.schedule_id)?.status === 'Excused' ? 'ring-2 ring-amber-600 font-bold' : 'opacity-80 hover:opacity-100'"
+                                                    class="px-2.5 py-1 bg-amber-100 text-amber-800 rounded-lg text-xs transition">
+                                                <span x-show="getTodayLog(item.schedule_id)?.status === 'Excused'">✓ </span>Уваж. пропуск
+                                            </button>
+                                            <button @click="openLogModal(item, 'Missed', 'Неявка / срыв урока')"
+                                                    :class="getTodayLog(item.schedule_id)?.status === 'Missed' ? 'ring-2 ring-red-600 font-bold' : 'opacity-80 hover:opacity-100'"
+                                                    class="px-2.5 py-1 bg-red-100 text-red-800 rounded-lg text-xs transition">
+                                                <span x-show="getTodayLog(item.schedule_id)?.status === 'Missed'">✓ </span>Неявка
+                                            </button>
+                                            <button @click="openLogModal(item, 'Makeup', 'Отработка пропущенного урока')"
+                                                    :class="getTodayLog(item.schedule_id)?.status === 'Makeup' ? 'ring-2 ring-sky-600 font-bold' : 'opacity-80 hover:opacity-100'"
+                                                    class="px-2.5 py-1 bg-sky-100 text-sky-800 rounded-lg text-xs transition">
+                                                <span x-show="getTodayLog(item.schedule_id)?.status === 'Makeup'">✓ </span>Отработка
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </template>
+                                <tr x-show="schedules.length === 0">
+                                    <td colspan="8" class="px-4 py-8 text-center text-slate-400">Слотов в расписании пока нет</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ВКЛАДКА 2: БИЛЛИНГ И СВЕРКА KASPI -->
+            <div x-show="tab === 'billing'" class="space-y-6">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- Блок генерации и выгрузки -->
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+                        <h2 class="text-lg font-bold">1. Начисление оплаты и Excel-ведомость</h2>
+                        <div class="flex flex-wrap gap-3 items-center">
+                            <input type="number" x-model.number="billYear" class="w-24 px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                            <select x-model.number="billMonth" @change="loadFees()" class="px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                                <template x-for="m in 12" :key="m">
+                                    <option :value="m" x-text="'Месяц: ' + m"></option>
+                                </template>
+                            </select>
+                            <button @click="generateFees()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-sm font-medium">
+                                Сформировать счета
+                            </button>
+                            <button @click="downloadExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-medium">
+                                📥 Скачать Excel
+                            </button>
+                        </div>
+                        <p class="text-xs text-slate-500">Автоматически ставит 0 ₸ льготникам и применяет скидку 50% на 2-й и последующие предметы.</p>
+                    </div>
+
+                    <!-- Блок загрузки выписки Kaspi -->
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+                        <h2 class="text-lg font-bold">2. Автосверка выписки Kaspi (.xlsx / .csv)</h2>
+                        <form @submit.prevent="uploadKaspi" class="flex flex-wrap gap-3 items-center">
+                            <input type="file" x-ref="kaspiFile" accept=".xlsx,.csv" required class="text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-semibold">
+                            <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-xl text-sm font-medium">
+                                Сверить платежи
+                            </button>
+                        </form>
+                        <div x-show="reconcileResult" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                            <p class="font-bold text-emerald-700" x-text="'Успешно закрыто оплат: ' + (reconcileResult?.matched_count || 0)"></p>
+                            <p class="text-amber-700" x-text="'Не найдено в базе: ' + (reconcileResult?.unmatched_rows?.length || 0)"></p>
+                            <p class="text-red-700" x-text="'Не совпала сумма: ' + (reconcileResult?.amount_mismatch_rows?.length || 0)"></p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Таблица счетов за месяц -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="p-5 border-b border-slate-200 flex justify-between items-center">
+                        <h2 class="text-lg font-bold">Ведомость начислений</h2>
+                        <button @click="loadFees()" class="text-sm text-indigo-600 hover:underline">Обновить список</button>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                                <tr>
+                                    <th class="px-4 py-3">ID</th>
+                                    <th class="px-4 py-3">Ученик</th>
+                                    <th class="px-4 py-3">К оплате</th>
+                                    <th class="px-4 py-3">Статус</th>
+                                    <th class="px-4 py-3">Квитанция</th>
+                                    <th class="px-4 py-3">Примечание</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                <template x-for="f in fees" :key="f.fee_id">
+                                    <tr>
+                                        <td class="px-4 py-3 text-slate-500" x-text="f.fee_id"></td>
+                                        <td class="px-4 py-3 font-medium" x-text="getPerson(students, 'student_id', f.student_id)"></td>
+                                        <td class="px-4 py-3 font-bold" x-text="f.total_amount + ' ₸'"></td>
+                                        <td class="px-4 py-3">
+                                            <span :class="f.is_paid ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'"
+                                                  class="px-2.5 py-1 rounded-lg text-xs font-semibold"
+                                                  x-text="f.is_paid ? 'Оплачено' : 'Долг'"></span>
+                                        </td>
+                                        <td class="px-4 py-3 text-slate-500" x-text="f.receipt_number || '—'"></td>
+                                        <td class="px-4 py-3 text-slate-500 text-xs" x-text="f.notes"></td>
+                                    </tr>
+                                </template>
+                                <tr x-show="fees.length === 0">
+                                    <td colspan="6" class="px-4 py-8 text-center text-slate-400">За выбранный месяц счетов пока нет</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ВКЛАДКА 3: СПРАВОЧНИКИ -->
+            <div x-show="tab === 'directory'" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- Ученики -->
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+                    <h2 class="text-lg font-bold">Ученики (<span x-text="students.length"></span>)</h2>
+                    <form @submit.prevent="addStudent" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input type="text" x-model="newStudent.last_name" placeholder="Фамилия" required class="px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                        <input type="text" x-model="newStudent.first_name" placeholder="Имя" required class="px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                        <input type="text" x-model="newStudent.iin" placeholder="ИИН (12 цифр)" maxlength="12" class="px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                        <input type="text" x-model="newStudent.village" placeholder="Село / Филиал" class="px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                        <label class="flex items-center gap-2 text-sm text-slate-700 px-1">
+                            <input type="checkbox" x-model="newStudent.is_exempt" class="rounded text-indigo-600">
+                            Льготник (обучение 0 ₸)
+                        </label>
+                        <button type="submit" class="bg-indigo-600 text-white py-2 px-4 rounded-xl text-sm font-medium">+ Добавить ученика</button>
+                    </form>
+                    <div class="max-h-64 overflow-y-auto divide-y divide-slate-100 border-t border-slate-100">
+                        <template x-for="s in students" :key="s.student_id">
+                            <div class="py-2.5 flex justify-between items-center text-sm">
+                                <div>
+                                    <span class="font-medium" x-text="s.last_name + ' ' + s.first_name"></span>
+                                    <span class="text-xs text-slate-400 block" x-text="(s.village || 'Центр') + (s.iin ? ' • ИИН: ' + s.iin : '')"></span>
+                                </div>
+                                <span x-show="s.is_exempt" class="px-2 py-0.5 bg-purple-100 text-purple-800 rounded text-xs font-semibold">Льгота</span>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- Учителя и кабинеты -->
+                <div class="space-y-6">
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+                        <h2 class="text-lg font-bold">Преподаватели (<span x-text="teachers.length"></span>)</h2>
+                        <form @submit.prevent="addTeacher" class="flex gap-2">
+                            <input type="text" x-model="newTeacher.last_name" placeholder="Фамилия" required class="w-1/3 px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                            <input type="text" x-model="newTeacher.first_name" placeholder="Имя" required class="w-1/3 px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                            <button type="submit" class="w-1/3 bg-indigo-600 text-white py-2 px-3 rounded-xl text-sm font-medium">+ Добавить</button>
+                        </form>
+                        <div class="max-h-40 overflow-y-auto divide-y divide-slate-100 border-t border-slate-100">
+                            <template x-for="t in teachers" :key="t.teacher_id">
+                                <div class="py-2 text-sm font-medium" x-text="t.last_name + ' ' + t.first_name"></div>
+                            </template>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+                        <h2 class="text-lg font-bold">Предметы и кабинеты</h2>
+                        <div class="grid grid-cols-2 gap-4 text-sm">
+                            <div>
+                                <p class="font-semibold text-slate-500 mb-2">Предметы:</p>
+                                <template x-for="sub in subjects" :key="sub.subject_id">
+                                    <div class="py-1" x-text="sub.name + ' — ' + sub.base_price + ' ₸'"></div>
+                                </template>
+                            </div>
+                            <div>
+                                <p class="font-semibold text-slate-500 mb-2">Кабинеты:</p>
+                                <template x-for="loc in locations" :key="loc.location_id">
+                                    <div class="py-1" x-text="loc.name"></div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        function schoolApp() {
+            return {
+                token: localStorage.getItem('token') || '',
+                role: localStorage.getItem('role') || '',
+                username: localStorage.getItem('username') || '',
+                tab: 'schedule',
+                loading: false,
+                toast: { show: false, message: '', type: 'success' },
+                logModal: { open: false, item: null, status: '', title: '', notes: '' },
+                loginForm: { username: '', password: '' },
+
+                teachers: [],
+                students: [],
+                subjects: [],
+                locations: [],
+                schedules: [],
+                todayLogs: [],
+                fees: [],
+                filterDay: '',
+
+                schedForm: { day_of_week: 1, start_time: '15:00', end_time: '15:45', teacher_id: '', student_id: '', subject_id: '', location_id: '' },
+                newStudent: { first_name: '', last_name: '', iin: '', village: '', is_exempt: false },
+                newTeacher: { first_name: '', last_name: '' },
+
+                billYear: new Date().getFullYear(),
+                billMonth: new Date().getMonth() + 1,
+                reconcileResult: null,
+
+                showToast(msg, type = 'success') {
+                    this.toast = { show: true, message: msg, type };
+                    setTimeout(() => this.toast.show = false, 4500);
+                },
+
+                async api(url, options = {}) {
+                    const headers = options.headers || {};
+                    if (this.token) headers['Authorization'] = 'Bearer ' + this.token;
+                    if (!(options.body instanceof FormData) && !headers['Content-Type']) {
+                        headers['Content-Type'] = 'application/json';
+                    }
+                    const res = await fetch(url, { ...options, headers });
+                    if (res.status === 401) {
+                        this.logout();
+                        throw new Error('Сессия истекла, войдите снова');
+                    }
+                    const data = await res.json();
+                    if (!res.ok) {
+                        let msg = 'Ошибка запроса';
+                        if (typeof data.detail === 'string') {
+                            msg = data.detail;
+                        } else if (Array.isArray(data.detail)) {
+                            msg = data.detail.map(e => `${e.loc.slice(-1)[0]}: ${e.msg}`).join(' | ');
+                        } else if (data.detail) {
+                            msg = JSON.stringify(data.detail);
+                        }
+                        throw new Error(msg);
+                    }
+                    return data;
+                },
+
+                async init() {
+                    if (this.token) await this.loadAll();
+                },
+
+                async login() {
+                    this.loading = true;
+                    try {
+                        const body = new URLSearchParams();
+                        body.append('username', this.loginForm.username);
+                        body.append('password', this.loginForm.password);
+                        const res = await fetch('/auth/login', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                            body
+                        });
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data.detail || 'Неверный логин или пароль');
+                        this.token = data.access_token;
+                        this.role = data.role;
+                        this.username = data.username;
+                        localStorage.setItem('token', this.token);
+                        localStorage.setItem('role', this.role);
+                        localStorage.setItem('username', this.username);
+                        await this.loadAll();
+                        this.showToast('Добро пожаловать, ' + this.username);
+                    } catch (e) {
+                        this.showToast(e.message, 'error');
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+
+                logout() {
+                    this.token = '';
+                    localStorage.clear();
+                },
+
+                async loadAll() {
+                    try {
+                        const [t, st, sub, loc] = await Promise.all([
+                            this.api('/teachers/'),
+                            this.api('/students/'),
+                            this.api('/subjects/'),
+                            this.api('/locations/')
+                        ]);
+                        this.teachers = t;
+                        this.students = st;
+                        this.subjects = sub;
+                        this.locations = loc;
+                        await this.loadSchedules();
+                    } catch (e) {
+                        this.showToast(e.message, 'error');
+                    }
+                },
+
+                async loadSchedules() {
+                    const q = this.filterDay ? `?day_of_week=${this.filterDay}` : '';
+                    this.schedules = await this.api('/schedule/' + q);
+                    try {
+                        const today = new Date().toISOString().split('T')[0];
+                        this.todayLogs = await this.api(`/schedule/logs/?lesson_date=${today}`);
+                    } catch (_) {
+                        this.todayLogs = [];
+                    }
+                },
+
+                getTodayLog(scheduleId) {
+                    return this.todayLogs.find(l => l.schedule_id === scheduleId);
+                },
+
+                statusLabel(st) {
+                    const map = {
+                        'Held': '✓ Проведён',
+                        'Excused': 'Уваж. причина',
+                        'Missed': 'Неявка / срыв',
+                        'Makeup': 'Отработка'
+                    };
+                    return map[st] || st;
+                },
+
+                async createSchedule() {
+                    try {
+                        const payload = {
+                            ...this.schedForm,
+                            start_time: this.schedForm.start_time + ':00',
+                            end_time: this.schedForm.end_time + ':00'
+                        };
+                        await this.api('/schedule/', { method: 'POST', body: JSON.stringify(payload) });
+                        this.showToast('Урок добавлен в расписание');
+                        await this.loadSchedules();
+                    } catch (e) {
+                        this.showToast(e.message, 'error');
+                    }
+                },
+
+                openLogModal(item, status, title) {
+                    this.logModal = { open: true, item: item, status, title, notes: '' };
+                },
+
+                async submitLogModal() {
+                    await this.logLesson(this.logModal.item, this.logModal.status, this.logModal.notes);
+                    this.logModal.open = false;
+                },
+
+                async logLesson(item, status, notes = '') {
+                    try {
+                        const today = new Date().toISOString().split('T')[0];
+                        await this.api('/schedule/logs/', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                                schedule_id: item.schedule_id,
+                                teacher_id: item.teacher_id,
+                                student_id: item.student_id,
+                                lesson_date: today,
+                                status: status,
+                                notes: notes
+                            })
+                        });
+                        this.showToast('Обход зафиксирован: ' + (notes || this.statusLabel(status)));
+                        await this.loadSchedules();
+                    } catch (e) {
+                        this.showToast(e.message, 'error');
+                    }
+                },
+
+                async loadFees() {
+                    try {
+                        this.fees = await this.api(`/billing/?year=${this.billYear}&month=${this.billMonth}`);
+                    } catch (e) {
+                        this.showToast(e.message, 'error');
+                    }
+                },
+
+                async generateFees() {
+                    try {
+                        this.fees = await this.api(`/billing/generate?year=${this.billYear}&month=${this.billMonth}`, { method: 'POST' });
+                        this.showToast('Счета успешно сформированы');
+                    } catch (e) {
+                        this.showToast(e.message, 'error');
+                    }
+                },
+
+                async uploadKaspi() {
+                    const file = this.$refs.kaspiFile.files[0];
+                    if (!file) return;
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    try {
+                        this.reconcileResult = await this.api(`/billing/reconcile-kaspi?year=${this.billYear}&month=${this.billMonth}`, {
+                            method: 'POST',
+                            body: formData
+                        });
+                        this.showToast('Сверка выписки Kaspi завершена');
+                        await this.loadFees();
+                    } catch (e) {
+                        this.showToast(e.message, 'error');
+                    }
+                },
+
+                async downloadExcel() {
+                    const res = await fetch(`/billing/export-excel?year=${this.billYear}&month=${this.billMonth}`, {
+                        headers: { 'Authorization': 'Bearer ' + this.token }
+                    });
+                    const blob = await res.blob();
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `billing_${this.billYear}_${this.billMonth}.xlsx`;
+                    a.click();
+                },
+
+                async addStudent() {
+                    try {
+                        await this.api('/students/', { method: 'POST', body: JSON.stringify(this.newStudent) });
+                        this.newStudent = { first_name: '', last_name: '', iin: '', village: '', is_exempt: false };
+                        this.students = await this.api('/students/');
+                        this.showToast('Ученик добавлен');
+                    } catch (e) {
+                        this.showToast(e.message, 'error');
+                    }
+                },
+
+                async addTeacher() {
+                    try {
+                        await this.api('/teachers/', { method: 'POST', body: JSON.stringify(this.newTeacher) });
+                        this.newTeacher = { first_name: '', last_name: '' };
+                        this.teachers = await this.api('/teachers/');
+                        this.showToast('Учитель добавлен');
+                    } catch (e) {
+                        this.showToast(e.message, 'error');
+                    }
+                },
+
+                dayName(d) {
+                    return ['', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'][d] || d;
+                },
+                getName(list, key, id) {
+                    const item = list.find(x => x[key] === id);
+                    return item ? item.name : 'ID ' + id;
+                },
+                getPerson(list, key, id) {
+                    const item = list.find(x => x[key] === id);
+                    return item ? `${item.last_name} ${item.first_name}` : 'ID ' + id;
+                }
+            }
+        }
+    </script>
+</body>
+</html>

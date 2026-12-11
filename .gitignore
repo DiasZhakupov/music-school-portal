@@ -1,0 +1,19 @@
+# Виртуальное окружение и кэш Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Секреты и конфигурация БД
+.env
+
+# Сгенерированные тестовые и локальные Excel-файлы
+*.xlsx
+*.csv
+
+# Системные и IDE файлы
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
